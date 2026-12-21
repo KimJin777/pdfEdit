@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>PDF 편집기 (인터넷 없이 내 PC에서)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>PDF 편집기</h1>
+  <p class="note">파일은 이 컴퓨터 밖으로 나가지 않습니다. 인터넷이 없어도 됩니다.</p>
+</header>
+
+<section id="open-bar">
+  <label class="btn primary">PDF 열기 (여러 개 가능)
+    <input type="file" id="pdf-input" accept="application/pdf,.pdf" multiple hidden>
+  </label>
+  <span class="hint">또는 PDF 파일을 이 창에 끌어다 놓으세요. 여러 파일을 열면 차례대로 이어 붙습니다.</span>
+  <button id="undo-btn" class="btn" disabled>되돌리기</button>
+</section>
+
+<main>
+  <section id="pages-panel">
+    <h2>1. 쪽 정리</h2>
+    <p class="hint">쪽을 끌어서 순서를 바꿉니다. 쪽을 누르면 아래(오른쪽)에서 크게 보며 고칠 수 있습니다.</p>
+    <div id="thumbs"></div>
+    <div class="save-box">
+      <button id="save-all" class="btn primary">전체를 새 PDF로 저장</button>
+      <button id="save-selected" class="btn">체크한 쪽만 새 PDF로 저장</button>
+      <div class="range-row">
+        <input id="range-input" placeholder="쪽 범위 예: 1-3, 5">
+        <button id="save-range" class="btn">이 범위만 새 PDF로 저장</button>
+      </div>
+      <p class="hint">저장하면 원본은 그대로 두고 새 파일을 내려받습니다.</p>
+    </div>
+    <div id="form-panel" hidden>
+      <h2>서식 칸 채우기</h2>
+      <p class="hint">PDF 안에 있는 입력 칸입니다. 저장하면 채운 내용이 글자로 고정됩니다.</p>
+      <div id="form-fields"></div>
+    </div>
+  </section>
+
+  <section id="editor-panel">
+    <h2>2. 크게 보며 고치기 <span id="editor-title"></span></h2>
+    <div id="tools">
+      <button class="tool btn" data-tool="text">글자 넣기</button>
+      <label class="btn">그림·도장 넣기
+        <input type="file" id="image-input" accept="image/png,image/jpeg" hidden>
+      </label>
+      <button id="sign-btn" class="btn">서명 그리기</button>
+      <button class="tool btn" data-tool="cover">흰 칸 덮기</button>
+      <button class="tool btn" data-tool="replace">덮어 쓰기 (기존 글자 위에)</button>
+    </div>
+    <p id="tool-hint" class="hint">위에서 할 일을 고른 뒤 쪽 위를 누르세요.</p>
+    <p id="replace-note" class="warn" hidden>원래 글자를 흰 칸으로 덮고 새 글자를 얹습니다 (원래 글자는 PDF 안에 남아 있을 수 있음).
+      점선 상자가 원래 글자입니다. 고칠 상자를 누르세요.</p>
+    <p id="cover-note" class="warn" hidden>흰 칸은 위에 덮을 뿐입니다. 덮인 글자는 PDF 안에 남아 있어 복사·검색될 수 있습니다. 개인정보 가림 용도로 쓰지 마십시오.</p>
+    <p id="scan-note" class="warn" hidden>이 쪽에는 글자 정보가 없습니다(스캔한 그림 등). 덮어 쓰기를 쓸 수 없습니다. 대신 '흰 칸 덮기'를 한 뒤 '글자 넣기'를 쓰세요.</p>
+    <div id="item-panel" hidden>
+      <strong>고르신 항목:</strong>
+      <span id="item-text-wrap">
+        <textarea id="item-text" rows="2" placeholder="넣을 글자"></textarea>
+        크기 <input id="item-size" type="number" min="4" max="200" step="1">
+      </span>
+      <label id="item-color-wrap">색 <input id="item-color" type="color"></label>
+      <button id="item-delete" class="btn danger">넣은 것 빼기</button>
+    </div>
+    <div id="stage-wrap">
+      <div id="stage">
+        <canvas id="page-canvas"></canvas>
+        <div id="overlay"></div>
+      </div>
+      <p id="stage-empty" class="hint">PDF를 열고 왼쪽에서 쪽을 누르면 여기에 크게 나옵니다.</p>
+    </div>
+  </section>
+</main>
+
+<div id="sign-modal" hidden>
+  <div class="modal-box">
+    <h3>서명 그리기</h3>
+    <p class="hint">마우스로 아래 칸에 서명하세요.</p>
+    <canvas id="sign-canvas" width="500" height="200"></canvas>
+    <div>
+      <button id="sign-clear" class="btn">다시 그리기</button>
+      <button id="sign-ok" class="btn primary">이 서명 쓰기</button>
+      <button id="sign-cancel" class="btn">닫기</button>
+    </div>
+  </div>
+</div>
+
+<div id="busy" hidden>처리 중입니다…</div>
+
+<script src="vendor/pdfjs/pdf.min.js"></script>
+<script src="vendor/pdfjs/pdf.worker.min.js"></script>
+<script src="vendor/pdfjs/pdfjs-data.js"></script>
+<script src="vendor/pdf-lib/pdf-lib.min.js"></script>
+<script src="vendor/fontkit/fontkit.umd.min.js"></script>
+<script src="vendor/font/font-kr.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
