@@ -5,7 +5,9 @@ const $ = (id) => document.getElementById(id);
 
 // 글꼴: Noto Sans KR Regular (SIL OFL). 화면 미리보기와 PDF 저장에 같은 글꼴을 쓴다.
 const FONT_BYTES = Uint8Array.from(atob(window.FONT_KR_B64), (c) => c.charCodeAt(0));
-document.fonts.add(new FontFace('NotoKR', FONT_BYTES.buffer.slice(0)));
+const fontFace = new FontFace('NotoKR', FONT_BYTES.buffer.slice(0));
+document.fonts.add(fontFace);
+fontFace.load().finally(() => busy(false));
 const LH = 1.45;            // 줄 간격(글자 크기의 배수)
 const BASE = 1.161;         // 줄 맨 위에서 글자 밑선까지(Noto Sans KR: 올림 1.16, 내림 0.288)
 
@@ -56,7 +58,7 @@ $('undo-btn').onclick = () => {
   renderEditor();
 };
 
-function busy(on) { $('busy').hidden = !on; }
+function busy(on) { $('busy').textContent = '처리 중입니다…'; $('busy').hidden = !on; }
 function fail(msg, e) { console.warn(e); alert(msg + (e && e.message ? '\n(' + e.message + ')' : '')); }
 
 // ---------- 파일 열기 ----------
@@ -161,7 +163,7 @@ function renderThumbs() {
       <span><button data-a="rot" title="오른쪽으로 90도 돌리기">돌리기</button>
       <button data-a="del" title="이 쪽을 새 PDF에서 빼기">빼기</button></span>`;
     t.appendChild(row);
-    row.querySelector('input').onchange = (e) => { p.sel = e.target.checked; };
+    row.querySelector('input').onchange = (e) => { p.sel = e.target.checked; updateSelCount(); };
     row.querySelector('[data-a=rot]').onclick = (e) => {
       e.stopPropagation(); snapshot(); p.rot = (p.rot + 90) % 360; renderThumbs();
     };
@@ -184,8 +186,15 @@ function renderThumbs() {
     t.ondragend = () => { dragFrom = -1; };
     box.appendChild(t);
   });
+  updateSelCount();
   box.ondragover = (e) => { if (dragFrom >= 0) e.preventDefault(); };
   box.ondrop = (e) => { if (dragFrom >= 0) { e.preventDefault(); movePage(dragFrom, pages.length); } };
+}
+
+function updateSelCount() {
+  const n = pages.filter((p) => p.sel).length;
+  $('save-selected').disabled = !n;
+  $('save-selected').textContent = `체크한 쪽만 새 PDF로 저장 (${n}쪽 선택)`;
 }
 
 // from 쪽을 to 쪽 앞으로 옮긴다(to === pages.length 이면 맨 뒤로).
@@ -267,7 +276,8 @@ async function renderEditor() {
   c.getContext('2d').drawImage(off, 0, 0);
   const tc = await pg.getTextContent();
   if (token !== renderToken) return;
-  view = { scale, vp: vp1, runs: textRuns(tc, vp1) };
+  const runs = textRuns(tc, vp1);
+  view = { scale, vp: vp1, runs, tilted: tc.items.filter((it) => it.str && it.str.trim()).length - runs.length };
   $('overlay').style.width = vp.width + 'px';
   $('overlay').style.height = vp.height + 'px';
   drawOverlay();
@@ -294,7 +304,7 @@ function drawOverlay() {
   ov.innerHTML = '';
   ov.classList.toggle('tool-on', !!tool && tool !== 'replace');
   if (!cur || !view) return;
-  $('scan-note').hidden = !(tool === 'replace' && !view.runs.length);
+  showToolHint();
   if (tool === 'replace') {
     const done = new Set(cur.items.filter((i) => i.type === 'replace').map((i) => i.runKey));
     view.runs.filter((r) => !done.has(r.key)).forEach((r) => {
@@ -416,17 +426,25 @@ $('overlay').addEventListener('mousedown', (e) => {
 // ---------- 도구 ----------
 const HINTS = {
   text: '글자를 넣을 곳을 누르세요. 넣은 뒤 위 칸에서 글자·크기·색을 바꿉니다.',
-  cover: '가릴 곳을 누른 채 끌어서 흰 칸을 그리세요.',
-  replace: '점선 상자(원래 글자)를 눌러 새 글자를 쓰세요.',
+  cover: '누른 채 끌어서 칸을 그리세요. 덮인 글자는 PDF 안에 남아 복사·검색됩니다 — 개인정보 가림 용도로 쓰지 마십시오.',
+  replace: '점선 상자(원래 글자)를 누르세요. 원래 글자를 흰 칸으로 덮고 새 글자를 얹습니다 (원래 글자는 PDF 안에 남아 있을 수 있음).',
   image: '그림을 놓을 곳을 누르세요. 놓은 뒤 끌어서 옮기고, 오른쪽 아래 파란 점으로 크기를 바꿉니다.',
 };
+// 안내는 한 줄로만 보인다. 덮어 쓰기를 못 하는 쪽이면 그 까닭을 알린다.
+function showToolHint() {
+  let msg = HINTS[tool] || '위에서 할 일을 고른 뒤 쪽 위를 누르세요. 넣은 항목은 끌어서 옮깁니다.';
+  if (tool === 'replace' && view && !view.runs.length) {
+    msg = view.tilted
+      ? "이 쪽의 글자는 화면에서 옆으로 눕거나 기울어져 있어 덮어 쓰기를 할 수 없습니다. '흰 칸 덮기' 뒤 '글자 넣기'를 쓰세요."
+      : "이 쪽에는 글자 정보가 없습니다(스캔한 그림 등). 덮어 쓰기를 쓸 수 없습니다. '흰 칸 덮기' 뒤 '글자 넣기'를 쓰세요.";
+  }
+  $('tool-hint').textContent = msg;
+  $('tool-hint').className = tool === 'cover' || tool === 'replace' ? 'warn' : 'hint';
+}
 function setTool(t) {
   tool = t;
   document.querySelectorAll('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
-  $('tool-hint').textContent = HINTS[t] || '위에서 할 일을 고른 뒤 쪽 위를 누르세요. 넣은 항목은 끌어서 옮깁니다.';
-  $('replace-note').hidden = t !== 'replace';
-  $('cover-note').hidden = t !== 'cover';
-  if (t !== 'replace') $('scan-note').hidden = true;
+  showToolHint();
   drawOverlay();
 }
 document.querySelectorAll('.tool').forEach((b) => {
@@ -616,9 +634,7 @@ function parseRange(s) {
 
 $('save-all').onclick = () => savePages(pages, '_편집');
 $('save-selected').onclick = () => {
-  const list = pages.filter((p) => p.sel);
-  if (!list.length) { alert('먼저 쪽 아래의 네모 칸을 체크하세요.'); return; }
-  savePages(list, '_선택');
+  savePages(pages.filter((p) => p.sel), '_선택');
 };
 $('save-range').onclick = () => {
   const list = parseRange($('range-input').value);
