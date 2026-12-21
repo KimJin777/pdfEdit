@@ -1,0 +1,14 @@
+vendor/mupdf 만든 방법 (MuPDF WASM Library, npm "mupdf" 1.28.6, AGPL-3.0-or-later)
+
+원본: https://www.npmjs.com/package/mupdf (소스 https://github.com/ArtifexSoftware/mupdf.js)
+고친 것 없음. file://에서 ES 모듈·fetch를 못 쓰므로 묶음 방식만 바꿨다.
+
+1. mupdf.js
+   entry: import * as m from 'mupdf'; globalThis.__mupdfExports = m;
+   esbuild: bundle, format=esm, platform=browser, external=['node:*','module'], minify
+   결과에서 import.meta.url → document.baseURI 로 바꾸고,
+   window.loadMupdf = async function (wasmBinary) { globalThis.$libmupdf_wasm_Module = { wasmBinary }; <묶음>; return globalThis.__mupdfExports; }
+   로 감쌌다(최상위 await를 쓰므로 async 함수 안에 둔다).
+2. mupdf-wasm-data.js
+   dist/mupdf-wasm.wasm 을 gzip(level 9) 뒤 base64 → window.MUPDF_WASM_GZ_B64
+   쓸 때 DecompressionStream('gzip')으로 푼다(네트워크 없음).

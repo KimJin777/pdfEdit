@@ -14,7 +14,7 @@ const BASE = 1.161;         // 줄 맨 위에서 글자 밑선까지(Noto Sans K
 const docs = [];   // { name, bytes, pdf(pdf.js), fields:[{name, kind, value, changed}] }
 let pages = [];    // { doc, index, rot, sel, items:[] }  — 화면에 보이는 순서
 let cur = null;    // 크게 보고 있는 쪽
-let tool = null;   // 'text' | 'cover' | 'replace' | 'image'
+let tool = null;   // 'text' | 'cover' | 'replace' | 'erase' | 'image'
 let pendingImage = null;
 let selItem = null;
 let view = null;   // { scale, vp(배율 1 viewport), runs }
@@ -283,16 +283,25 @@ async function renderEditor() {
   drawOverlay();
 }
 
-// pdf.js 글자 조각 → 화면(배율 1) 좌표 상자. 가로로 바로 선 글자만 다룬다.
+// pdf.js 글자 조각 → 화면(배율 1) 좌표 상자. 화면에서 0·90·180·270°로 놓인 글자만 다룬다(그 밖의 기울기는 안내만).
 function textRuns(tc, vp1) {
   const runs = [];
   tc.items.forEach((it, k) => {
     if (!it.str || !it.str.trim()) return;
     const t = pdfjsLib.Util.transform(vp1.transform, it.transform);
-    if (Math.abs(t[1]) > 0.01 || Math.abs(t[2]) > 0.01 || t[0] <= 0) return;
-    const size = Math.abs(t[3]);
+    const size = Math.hypot(t[2], t[3]);
+    const deg = Math.atan2(t[1], t[0]) * 180 / Math.PI;   // 화면에서 시계 방향 각도
+    const q = Math.round(deg / 90) * 90;
+    if (!size || Math.abs(deg - q) > 1) return;
+    const angle = (q + 360) % 360, a = angle * Math.PI / 180;
+    const dir = [Math.cos(a), Math.sin(a)], up = [dir[1], -dir[0]];
     const w = it.width * vp1.scale;
-    runs.push({ key: k, str: it.str, x: t[4] - 1, y: t[5] - size * 0.95, w: w + 2, h: size * 1.2, base: t[5], size });
+    const xs = [], ys = [];
+    for (const u of [-1, w + 1]) for (const v of [-0.25 * size, 0.95 * size]) {
+      xs.push(t[4] + dir[0] * u + up[0] * v); ys.push(t[5] + dir[1] * u + up[1] * v);
+    }
+    const x = Math.min(...xs), y = Math.min(...ys);
+    runs.push({ key: k, str: it.str, x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y, ox: t[4], base: t[5], size, angle });
   });
   return runs;
 }
@@ -315,8 +324,8 @@ function drawOverlay() {
       d.onmousedown = (e) => {
         e.stopPropagation();
         snapshot();
-        const it = { type: 'replace', runKey: r.key, x: r.x, y: r.y, w: r.w, h: r.h, base: r.base,
-          size: Math.round(r.size * 10) / 10, text: r.str, color: '#000000' };
+        const it = { type: 'replace', runKey: r.key, x: r.x, y: r.y, w: r.w, h: r.h, ox: r.ox, base: r.base, angle: r.angle,
+          size: Math.round(r.size * 10) / 10, text: r.str, color: '#000000', erase: false };
         cur.items.push(it);
         select(it, true);
       };
@@ -342,8 +351,12 @@ function itemEl(it) {
       // 흰 칸은 원래 글자 상자, 새 글자는 원래 밑선에 맞춘다.
       Object.assign(d.style, { left: px(it.x), top: px(it.y), width: px(it.w), height: px(it.h) });
       t.style.position = 'absolute';
-      t.style.left = '1px';
+      t.style.left = (it.ox - it.x) * s + 'px';
       t.style.top = (it.base - BASE * it.size - it.y) * s + 'px';
+      if (it.angle) {
+        t.style.transformOrigin = `0 ${BASE * it.size * s}px`;
+        t.style.transform = `rotate(${it.angle}deg)`;
+      }
     }
     d.appendChild(t);
   } else {
@@ -364,14 +377,14 @@ function startDrag(e, it, mode) {
   e.preventDefault();
   select(it, false);
   const sx = e.clientX, sy = e.clientY;
-  const o = { x: it.x, y: it.y, w: it.w, h: it.h, base: it.base };
+  const o = { x: it.x, y: it.y, w: it.w, h: it.h, ox: it.ox, base: it.base };
   let moved = false;
   const mv = (ev) => {
     const dx = (ev.clientX - sx) / view.scale, dy = (ev.clientY - sy) / view.scale;
     if (!moved) { if (Math.abs(dx) + Math.abs(dy) < 0.5) return; snapshot(); moved = true; }
     if (mode === 'move') {
       it.x = o.x + dx; it.y = o.y + dy;
-      if (it.type === 'replace') it.base = o.base + dy;
+      if (it.type === 'replace') { it.ox = o.ox + dx; it.base = o.base + dy; }
     } else {
       it.w = Math.max(8, o.w + dx);
       it.h = it.type === 'image' ? it.w * (o.h / o.w) : Math.max(8, o.h + dy);
@@ -402,9 +415,9 @@ $('overlay').addEventListener('mousedown', (e) => {
     pendingImage = null;
     setTool(null);
     select(it, false);
-  } else if (tool === 'cover') {
+  } else if (tool === 'cover' || tool === 'erase') {
     snapshot();
-    const it = { type: 'cover', x, y, w: 8, h: 8, color: '#ffffff' };
+    const it = tool === 'cover' ? { type: 'cover', x, y, w: 8, h: 8, color: '#ffffff' } : { type: 'erase', x, y, w: 8, h: 8 };
     cur.items.push(it);
     const mv = (ev) => {
       it.w = Math.max(8, (ev.clientX - r.left) / view.scale - x);
@@ -428,6 +441,7 @@ const HINTS = {
   text: '글자를 넣을 곳을 누르세요. 넣은 뒤 위 칸에서 글자·크기·색을 바꿉니다.',
   cover: '누른 채 끌어서 칸을 그리세요. 덮인 글자는 PDF 안에 남아 복사·검색됩니다 — 개인정보 가림 용도로 쓰지 마십시오.',
   replace: '점선 상자(원래 글자)를 누르세요. 원래 글자를 흰 칸으로 덮고 새 글자를 얹습니다 (원래 글자는 PDF 안에 남아 있을 수 있음).',
+  erase: '지울 곳을 누른 채 끌어서 고르세요. 저장할 때 그 안의 글자·그림을 PDF에서 실제로 없앱니다(저장본에서는 되살릴 수 없음).',
   image: '그림을 놓을 곳을 누르세요. 놓은 뒤 끌어서 옮기고, 오른쪽 아래 파란 점으로 크기를 바꿉니다.',
 };
 // 안내는 한 줄로만 보인다. 덮어 쓰기를 못 하는 쪽이면 그 까닭을 알린다.
@@ -439,7 +453,7 @@ function showToolHint() {
       : "이 쪽에는 글자 정보가 없습니다(스캔한 그림 등). 덮어 쓰기를 쓸 수 없습니다. '흰 칸 덮기' 뒤 '글자 넣기'를 쓰세요.";
   }
   $('tool-hint').textContent = msg;
-  $('tool-hint').className = tool === 'cover' || tool === 'replace' ? 'warn' : 'hint';
+  $('tool-hint').className = tool === 'cover' || tool === 'replace' || tool === 'erase' ? 'warn' : 'hint';
 }
 function setTool(t) {
   tool = t;
@@ -498,9 +512,11 @@ function showItemPanel() {
   if (!it) return;
   const hasText = it.type === 'text' || it.type === 'replace';
   $('item-text-wrap').hidden = !hasText;
-  $('item-color-wrap').hidden = it.type === 'image';
+  $('item-color-wrap').hidden = it.type === 'image' || it.type === 'erase';
+  $('item-erase-wrap').hidden = it.type !== 'replace';
   if (hasText) { $('item-text').value = it.text; $('item-size').value = it.size; }
-  if (it.type !== 'image') $('item-color').value = it.color;
+  if (it.color) $('item-color').value = it.color;
+  if (it.type === 'replace') $('item-erase').checked = it.erase;
   editSnap = false;
 }
 function editItem(fn) {
@@ -512,6 +528,7 @@ function editItem(fn) {
 $('item-text').oninput = (e) => editItem((it) => { it.text = e.target.value; });
 $('item-size').oninput = (e) => { const v = parseFloat(e.target.value); if (v > 0) editItem((it) => { it.size = v; }); };
 $('item-color').oninput = (e) => editItem((it) => { it.color = e.target.value; });
+$('item-erase').onchange = (e) => editItem((it) => { it.erase = e.target.checked; });
 $('item-delete').onclick = deleteSelected;
 function deleteSelected() {
   if (!selItem || !cur) return;
@@ -532,9 +549,43 @@ function hexColor(h) {
 }
 function dataUrlBytes(u) { return Uint8Array.from(atob(u.split(',')[1]), (c) => c.charCodeAt(0)); }
 
-async function loadSource(d) {
+// 진짜 지우기: MuPDF(AGPL)로 고른 영역의 글자·그림을 PDF에서 없앤다. 쓸 때 처음 한 번만 읽어 들인다.
+let mupdfLib = null;
+async function getMupdf() {
+  if (mupdfLib) return mupdfLib;
+  for (const src of ['vendor/mupdf/mupdf-wasm-data.js', 'vendor/mupdf/mupdf.js']) {
+    await new Promise((ok, no) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = ok; s.onerror = () => no(new Error(src + ' 파일을 읽지 못했습니다'));
+      document.head.appendChild(s);
+    });
+  }
+  const gz = new Blob([b64bytes(window.MUPDF_WASM_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'));
+  mupdfLib = await window.loadMupdf(await new Response(gz).arrayBuffer());
+  return mupdfLib;
+}
+
+// rects: Map(쪽 번호 → [{x,y,w,h}] 화면(배율 1) 좌표 = MuPDF 쪽 좌표)
+async function redact(bytes, rects) {
+  const mupdf = await getMupdf();
+  const doc = mupdf.Document.openDocument(bytes, 'application/pdf');
+  for (const [index, list] of rects) {
+    const page = doc.loadPage(index);
+    list.forEach((r) => page.createAnnotation('Redact').setRect([r.x, r.y, r.x + r.w, r.y + r.h]));
+    // 검은 상자 없음 · 그림은 상자 안 화소만 · 선은 상자에 다 덮인 것만 · 글자는 지움
+    page.applyRedactions(false, mupdf.PDFPage.REDACT_IMAGE_PIXELS, mupdf.PDFPage.REDACT_LINE_ART_REMOVE_IF_COVERED, mupdf.PDFPage.REDACT_TEXT_REMOVE);
+  }
+  return doc.saveToBuffer('').asUint8Array().slice();
+}
+
+async function loadSource(d, list) {
   const doc = docs[d];
-  const src = await PDFDocument.load(doc.bytes);
+  const rects = new Map();
+  list.filter((p) => p.doc === d).forEach((p) => {
+    const r = p.items.filter((i) => i.type === 'erase' || (i.type === 'replace' && i.erase));
+    if (r.length) rects.set(p.index, (rects.get(p.index) || []).concat(r));
+  });
+  const src = await PDFDocument.load(rects.size ? await redact(doc.bytes, rects) : doc.bytes);
   if (doc.fields.some((f) => f.changed)) {
     src.registerFontkit(fontkit);
     const f = await src.embedFont(FONT_BYTES, { subset: true });
@@ -566,18 +617,20 @@ async function drawItems(page, p, font) {
   const rot = degrees(vp.rotation);
   const pt = (x, y) => vp.convertToPdfPoint(x, y);
   const box = (it, opts) => { const [x, y] = pt(it.x, it.y + it.h); return { x, y, width: it.w, height: it.h, rotate: rot, ...opts }; };
-  const text = (str, x, base, size, color) => {
+  // angle: 화면에서 시계 방향으로 누운 각도(덮어 쓰기 글자가 원래 글자 방향을 따른다).
+  const text = (str, x, base, size, color, angle = 0) => {
+    const a = angle * Math.PI / 180, down = [-Math.sin(a), Math.cos(a)];
     str.split('\n').forEach((line, i) => {
       if (!line) return;
-      const [px, py] = pt(x, base + i * LH * size);
-      page.drawText(line, { x: px, y: py, size, font, color: hexColor(color), rotate: rot });
+      const [px, py] = pt(x + down[0] * i * LH * size, base + down[1] * i * LH * size);
+      page.drawText(line, { x: px, y: py, size, font, color: hexColor(color), rotate: degrees(vp.rotation - angle) });
     });
   };
   for (const it of p.items) {
     if (it.type === 'cover') page.drawRectangle(box(it, { color: hexColor(it.color) }));
     else if (it.type === 'replace') {
       page.drawRectangle(box(it, { color: rgb(1, 1, 1) }));
-      text(it.text, it.x + 1, it.base, it.size, it.color);
+      text(it.text, it.ox, it.base, it.size, it.color, it.angle);
     } else if (it.type === 'text') text(it.text, it.x, it.y + BASE * it.size, it.size, it.color);
     else if (it.type === 'image') {
       const b = dataUrlBytes(it.src);
@@ -597,7 +650,7 @@ async function savePages(list, suffix) {
     const font = await out.embedFont(FONT_BYTES, { subset: true });
     const srcs = new Map();
     for (const p of list) {
-      if (!srcs.has(p.doc)) srcs.set(p.doc, await loadSource(p.doc));
+      if (!srcs.has(p.doc)) srcs.set(p.doc, await loadSource(p.doc, list));
       const [page] = await out.copyPages(srcs.get(p.doc), [p.index]);
       out.addPage(page);
       const intrinsic = page.getRotation().angle;
