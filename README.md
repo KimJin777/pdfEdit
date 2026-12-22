@@ -2,11 +2,26 @@
 
 인터넷 없이, 설치 없이 쓰는 PDF 편집기입니다. 파일은 이 컴퓨터 밖으로 나가지 않습니다.
 
-## 설치하기 (다른 PC에 놓기)
+## 설치하기
+
+### 명령 한 줄로 (인터넷이 될 때)
+
+1. 키보드의 `Windows` 키를 누르고 `powershell`을 적은 뒤 `Enter`를 누릅니다(파란 또는 검은 창이 열립니다).
+2. 아래 한 줄을 복사해 그 창에 붙여 넣고(`마우스 오른쪽 단추`) `Enter`를 누릅니다.
+
+   ```powershell
+   irm https://raw.githubusercontent.com/KimJin777/pdfEdit/main/web-install.ps1 | iex
+   ```
+
+3. `설치했습니다`가 나오면 아무 키나 누르고 창을 닫습니다.
+   **바탕 화면**이나 **시작 메뉴**의 `PDF 편집기`를 누르면 Edge로 열립니다.
+
+설치할 때만 인터넷이 필요하고, 쓸 때는 인터넷이 없어도 됩니다. 같은 줄을 다시 넣으면 새 판으로 바뀝니다.
+
+### 파일을 받아서 (인터넷이 안 되는 PC)
 
 1. 이 폴더를 받습니다. ZIP으로 받았으면 ZIP을 오른쪽 단추로 누르고 `모두 압축 풀기`를 합니다.
-   (GitHub에서는 `KimJin777/pdfEdit` → 초록색 `Code` → `Download ZIP`. 비공개 저장소라 주인 계정 로그인이 필요합니다.
-   USB로 폴더를 통째로 복사해 와도 됩니다.)
+   (GitHub `KimJin777/pdfEdit` → 초록색 `Code` → `Download ZIP`, 또는 USB로 폴더를 통째로 복사.)
 2. 풀린 폴더 안의 **`설치.cmd`를 두 번 누릅니다.**
    - "Windows의 PC 보호" 파란 창이 나오면 `추가 정보` → `실행`을 누릅니다.
    - 검은 창에 `설치했습니다`가 나오면 아무 키나 눌러 닫습니다.
@@ -96,6 +111,7 @@
 
 - **MuPDF는 AGPL입니다.** 이 도구를 남에게 배포하면(파일을 건네거나 웹에 올려 쓰게 하는 경우 포함)
   받는 사람에게 이 도구 전체의 소스를 공개할 의무가 생깁니다. 내 PC에서 혼자 쓰는 것은 상관없습니다.
+  그래서 이 저장소는 공개해 두었고, 이 도구 전체를 **AGPL-3.0 이상**으로 배포합니다(`LICENSE`).
   MuPDF 저작권: Artifex Software, Inc. 원본 소스: https://github.com/ArtifexSoftware/mupdf.js
 
 - 글꼴은 Noto Sans KR Regular(`@expo-google-fonts/noto-sans-kr` 0.4.4)입니다. 저장한 PDF가 다른 프로그램에서도
