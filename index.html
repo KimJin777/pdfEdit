@@ -17,6 +17,15 @@
   </label>
   <span class="hint">또는 PDF 파일을 이 창에 끌어다 놓으세요. 여러 파일을 열면 차례대로 이어 붙습니다.</span>
   <button id="undo-btn" class="btn" disabled>되돌리기</button>
+  <div id="help-wrap">
+    <button id="help-btn" class="btn">도움말</button>
+    <div id="help-menu" hidden>
+      <button data-help="changelog">새 기능·변경 이력</button>
+      <button data-help="update">업데이트 확인</button>
+      <button data-help="request">기능 추가 요청</button>
+      <button data-help="about">PDF 편집기 정보</button>
+    </div>
+  </div>
 </section>
 
 <main>
@@ -86,6 +95,14 @@
   </div>
 </div>
 
+<div id="help-modal" hidden>
+  <div class="modal-box">
+    <h3 id="help-title"></h3>
+    <div id="help-body"></div>
+    <div><button id="help-close" class="btn">닫기</button></div>
+  </div>
+</div>
+
 <div id="busy">준비 중… (한글 글꼴을 읽고 있습니다)</div>
 
 <script src="vendor/pdfjs/pdf.min.js"></script>
@@ -94,6 +111,7 @@
 <script src="vendor/pdf-lib/pdf-lib.min.js"></script>
 <script src="vendor/fontkit/fontkit.umd.min.js"></script>
 <script src="vendor/font/font-kr.js"></script>
+<script src="changelog.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -55,9 +55,18 @@ main { flex: 1; min-height: 0; display: flex; gap: 16px; padding: 12px 20px; }
 .item.sel .grip { display: block; }
 .run { position: absolute; border: 1px dashed #d9534f; background: rgba(217,83,79,.07); cursor: pointer; }
 .run:hover { background: rgba(217,83,79,.25); }
-#sign-modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
-#sign-modal[hidden] { display: none; }
+#sign-modal, #help-modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
+#sign-modal[hidden], #help-modal[hidden] { display: none; }
 .modal-box { background: #fff; padding: 16px; border-radius: 8px; }
 #sign-canvas { border: 1px solid #888; background: #fff; touch-action: none; display: block; margin: 8px 0; cursor: crosshair; }
+#help-wrap { position: relative; margin-left: auto; }
+#help-menu { position: absolute; right: 0; top: 100%; margin-top: 4px; background: #fff; border: 1px solid #8a96a8; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.2); z-index: 10; display: flex; flex-direction: column; min-width: 200px; }
+#help-menu[hidden] { display: none; }
+#help-menu button { text-align: left; padding: 9px 14px; border: 0; background: #fff; cursor: pointer; font-size: 15px; font-family: inherit; }
+#help-menu button:hover { background: #eef2f8; }
+#help-modal .modal-box { width: 560px; max-width: 92vw; max-height: 85vh; overflow: auto; }
+#help-body { margin-bottom: 12px; font-size: 15px; }
+#help-body h4 { margin: 12px 0 4px; }
+#help-body ul { margin: 4px 0; padding-left: 22px; }
 #busy { position: fixed; top: 10px; right: 10px; background: #333; color: #fff; padding: 8px 14px; border-radius: 6px; }
 #busy[hidden] { display: none; }

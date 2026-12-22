@@ -1,5 +1,5 @@
 'use strict';
-// PDF 편집기 — 모든 처리는 이 브라우저 안에서만 한다(네트워크 호출 없음).
+// PDF 편집기 — 모든 처리는 이 브라우저 안에서만 한다(네트워크 호출은 도움말의 업데이트 확인·기능 추가 요청을 누를 때만).
 const { PDFDocument, rgb, degrees } = PDFLib;
 const $ = (id) => document.getElementById(id);
 
@@ -694,5 +694,66 @@ $('save-range').onclick = () => {
   if (!list || !list.length) { alert(`쪽 범위를 다시 적어 주세요. 예: 1-3, 5 (지금 전체 ${pages.length}쪽)`); return; }
   savePages(list, '_범위');
 };
+
+// ---------- 도움말 ----------
+const CHANGELOG = window.PDFEDIT_CHANGELOG;
+const VERSION = CHANGELOG[0].version;
+const REPO = 'https://github.com/KimJin777/pdfEdit';
+const UPDATE_URL = 'https://raw.githubusercontent.com/KimJin777/pdfEdit/main/changelog.js';
+const SETUP_URL = REPO + '/releases/latest/download/pdfEdit-setup.exe';
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const logHtml = (log) => log.map((v) => `<h4>${esc(v.version)} (${esc(v.date)})</h4><ul>${v.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
+// "1.10.0"이 "1.9.0"보다 새 버전(숫자로 비교)
+function isNewer(a, b) {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+function showHelp(title, html) {
+  $('help-menu').hidden = true;
+  $('help-title').textContent = title;
+  $('help-body').innerHTML = html;
+  $('help-modal').hidden = false;
+}
+async function checkUpdate() {
+  showHelp('업데이트 확인', '<p>확인하는 중입니다…</p>');
+  let log;
+  try {
+    const r = await fetch(UPDATE_URL + '?nocache=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const s = await r.text();
+    log = JSON.parse(s.slice(s.indexOf('=') + 1).trim().replace(/;$/, ''));
+  } catch (e) {
+    console.warn(e);
+    showHelp('업데이트 확인', '<p>인터넷에 연결되지 않아 확인하지 못했습니다.</p>');
+    return;
+  }
+  const latest = log[0].version;
+  if (!isNewer(latest, VERSION)) { showHelp('업데이트 확인', `<p>최신 버전입니다 (${esc(VERSION)}).</p>`); return; }
+  showHelp('업데이트 확인', `<p>새 버전 <strong>${esc(latest)}</strong>이 있습니다. (지금 ${esc(VERSION)})</p>`
+    + logHtml(log.filter((v) => isNewer(v.version, VERSION)))
+    + '<p><button id="help-get" class="btn primary">지금 받기</button></p>'
+    + '<p class="hint">내려받은 pdfEdit-setup.exe를 실행해 설치하면 옛 버전이 새 버전으로 바뀝니다.</p>');
+  $('help-get').onclick = () => window.open(SETUP_URL);
+}
+const helpActions = {
+  changelog: () => showHelp('새 기능·변경 이력', logHtml(CHANGELOG)),
+  update: checkUpdate,
+  request: () => {
+    window.open(REPO + '/issues/new');
+    showHelp('기능 추가 요청', '<p>새 창의 GitHub 화면에서 바라는 기능을 적어 주세요.</p><p class="hint">글을 쓰려면 GitHub에 로그인해야 합니다(계정이 없으면 무료로 만들 수 있습니다).</p>');
+  },
+  about: () => showHelp('PDF 편집기 정보', `<p><strong>PDF 편집기 ${esc(VERSION)}</strong><br>인터넷 없이 내 PC에서 쓰는 PDF 편집기</p>`
+    + `<p>라이선스: GNU AGPL 3.0 이상<br>소스: <a href="${REPO}" target="_blank">${REPO}</a></p>`
+    + '<p>들어 있는 것:</p><ul><li>pdf.js — Apache-2.0</li><li>pdf-lib — MIT</li><li>fontkit — MIT</li>'
+    + '<li>Noto Sans KR 글꼴 — SIL Open Font License 1.1</li><li>MuPDF — GNU AGPL 3.0 이상</li></ul>'),
+};
+$('help-btn').onclick = (e) => { e.stopPropagation(); $('help-menu').hidden = !$('help-menu').hidden; };
+$('help-menu').onclick = (e) => { const a = e.target.dataset.help; if (a) helpActions[a](); };
+$('help-close').onclick = () => { $('help-modal').hidden = true; };
+document.addEventListener('click', () => { $('help-menu').hidden = true; });
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { $('help-menu').hidden = true; $('help-modal').hidden = true; }
+});
 
 setTool(null);

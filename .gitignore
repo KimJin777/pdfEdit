@@ -2,3 +2,4 @@ node_modules/
 *.pdf
 .worktrees/
 docs/fixtures/results/
+dist/
