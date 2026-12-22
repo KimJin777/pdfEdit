@@ -3,3 +3,4 @@ node_modules/
 .worktrees/
 docs/fixtures/results/
 dist/
+docs/handoff/
