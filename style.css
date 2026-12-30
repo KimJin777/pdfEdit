@@ -70,3 +70,59 @@ main { flex: 1; min-height: 0; display: flex; gap: 16px; padding: 12px 20px; }
 #help-body ul { margin: 4px 0; padding-left: 22px; }
 #busy { position: fixed; top: 10px; right: 10px; background: #333; color: #fff; padding: 8px 14px; border-radius: 6px; }
 #busy[hidden] { display: none; }
+
+/* 손가락으로 쓰는 기기와 좁은 화면 */
+#share-btn[hidden] { display: none; }
+.touch-only { display: none; }
+.item { touch-action: pinch-zoom; }
+#overlay.draw { touch-action: pinch-zoom; }
+#sign-canvas { max-width: 100%; }
+@media (pointer: coarse), (max-width: 760px) {
+  .touch-only { display: revert; }
+  .pc-only { display: none; }
+  .btn { padding: 10px 14px; min-height: 44px; }
+  input:not([type=checkbox]), textarea, #item-text { font-size: 16px; }
+  input[type=checkbox] { width: 24px; height: 24px; vertical-align: middle; }
+  #item-size, #item-color, .range-row input, .field-row input[type=text] { height: 44px; }
+  #item-size { width: 70px; }
+  #item-color { width: 54px; }
+  .thumb { width: 170px; }
+  .thumb .pic { width: 158px; }
+  .thumb .row { flex-wrap: wrap; gap: 6px; }
+  .thumb .row label { width: 100%; min-height: 32px; line-height: 32px; }
+  .thumb .row span { display: flex; gap: 6px; width: 100%; }
+  .thumb button { flex: 1; min-height: 40px; padding: 0; font-size: 14px; }
+  .thumb button:disabled { opacity: .4; }
+  #help-menu button { min-height: 44px; }
+  #overlay { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .item::before { content: ''; position: absolute; inset: -10px; }
+  .item .grip { width: 28px; height: 28px; right: -22px; bottom: -22px; border-radius: 50%; }
+}
+/* 휴대폰: 한 칸 배치(쪽 → 크게 보기 → 저장), 화면 전체가 밀린다 */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  html, body { height: auto; overscroll-behavior-y: none; }
+  body { overflow: visible; min-height: 100vh; }
+  body:has(#item-panel:not([hidden])) { padding-bottom: 220px; }
+  header { flex-direction: column; gap: 2px; padding: 8px 12px; }
+  header .note { font-size: 13px; }
+  #open-bar { flex-wrap: wrap; gap: 8px; padding: 8px; }
+  #open-bar > .hint { order: 1; width: 100%; margin: 0; }
+  main { flex-direction: column; gap: 8px; padding: 8px; }
+  #pages-panel { display: contents; }
+  #pages-panel > * { flex-shrink: 0; }
+  #thumbs { flex-wrap: nowrap; overflow-x: auto; }
+  .thumb { flex-shrink: 0; }
+  #editor-panel { order: 1; flex: none; padding: 0; border: 0; background: none; }
+  #editor-title { overflow-wrap: anywhere; }
+  #form-panel { order: 2; }
+  .save-box { order: 3; }
+  .range-row { flex-wrap: wrap; }
+  .range-row input { flex-basis: 100%; }
+  .range-row button { flex: 1; }
+  #stage-wrap { flex: none; padding: 8px; }
+  #item-panel { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; z-index: 5; border-radius: 0; max-height: 60vh; overflow: auto; }
+  #item-text-wrap:not([hidden]) { display: contents; }
+  #item-text { width: 100%; }
+  #sign-modal, #help-modal, #busy { z-index: 20; }
+  .modal-box { max-width: 94vw; }
+}

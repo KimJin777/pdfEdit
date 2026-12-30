@@ -2,6 +2,8 @@
 // PDF 편집기 — 모든 처리는 이 브라우저 안에서만 한다(네트워크 호출은 도움말의 업데이트 확인·기능 추가 요청을 누를 때만).
 const { PDFDocument, rgb, degrees } = PDFLib;
 const $ = (id) => document.getElementById(id);
+const WEB = location.protocol !== 'file:';                    // 웹 주소로 연 것(휴대폰은 늘 이쪽)
+const TOUCH = matchMedia('(pointer: coarse)').matches;        // 손가락으로 쓰는 기기
 
 // 글꼴: Noto Sans KR Regular (SIL OFL). 화면 미리보기와 PDF 저장에 같은 글꼴을 쓴다.
 const FONT_BYTES = Uint8Array.from(atob(window.FONT_KR_B64), (c) => c.charCodeAt(0));
@@ -161,8 +163,13 @@ function renderThumbs() {
     row.className = 'row';
     row.innerHTML = `<label><input type="checkbox" ${p.sel ? 'checked' : ''}> ${i + 1}쪽</label>
       <span><button data-a="rot" title="오른쪽으로 90도 돌리기">돌리기</button>
-      <button data-a="del" title="이 쪽을 새 PDF에서 빼기">빼기</button></span>`;
+      <button data-a="del" title="이 쪽을 새 PDF에서 빼기">빼기</button></span>
+      <span class="touch-only"><button data-a="prev" ${i ? '' : 'disabled'}>◀ 앞으로</button>
+      <button data-a="next" ${i < pages.length - 1 ? '' : 'disabled'}>뒤로 ▶</button></span>`;
     t.appendChild(row);
+    const shift = (to) => (e) => { e.stopPropagation(); movePage(i, to); box.children[pages.indexOf(p)].scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
+    row.querySelector('[data-a=prev]').onclick = shift(i - 1);
+    row.querySelector('[data-a=next]').onclick = shift(i + 2);
     row.querySelector('input').onchange = (e) => { p.sel = e.target.checked; updateSelCount(); };
     row.querySelector('[data-a=rot]').onclick = (e) => {
       e.stopPropagation(); snapshot(); p.rot = (p.rot + 90) % 360; renderThumbs();
@@ -249,7 +256,7 @@ function renderForms() {
 }
 
 // ---------- 크게 보기 ----------
-let renderToken = 0;
+let renderToken = 0, stageWidth = 0;
 async function renderEditor() {
   const token = ++renderToken;
   view = null;
@@ -262,7 +269,8 @@ async function renderEditor() {
     (p.rot ? ` · 돌리기 ${p.rot}°는 저장할 때 적용됩니다` : '');
   const pg = await docs[p.doc].pdf.getPage(p.index + 1);
   const vp1 = pg.getViewport({ scale: 1 });
-  const avail = Math.max(300, $('stage-wrap').clientWidth - 40);
+  stageWidth = $('stage-wrap').clientWidth;
+  const avail = Math.max(300, stageWidth - 40);
   const scale = Math.min(2, avail / vp1.width);
   const vp = pg.getViewport({ scale });
   const dpr = window.devicePixelRatio || 1;
@@ -312,6 +320,7 @@ function drawOverlay() {
   const ov = $('overlay');
   ov.innerHTML = '';
   ov.classList.toggle('tool-on', !!tool && tool !== 'replace');
+  ov.classList.toggle('draw', tool === 'cover' || tool === 'erase');
   if (!cur || !view) return;
   showToolHint();
   if (tool === 'replace') {
@@ -321,7 +330,8 @@ function drawOverlay() {
       d.className = 'run';
       d.title = '눌러서 고치기: ' + r.str;
       Object.assign(d.style, { left: px(r.x), top: px(r.y), width: px(r.w), height: px(r.h) });
-      d.onmousedown = (e) => {
+      d.onpointerdown = (e) => e.stopPropagation();
+      d.onclick = (e) => {
         e.stopPropagation();
         snapshot();
         const it = { type: 'replace', runKey: r.key, x: r.x, y: r.y, w: r.w, h: r.h, ox: r.ox, base: r.base, angle: r.angle,
@@ -365,16 +375,30 @@ function itemEl(it) {
     if (it.type === 'image') { const img = document.createElement('img'); img.src = it.src; d.appendChild(img); }
     const g = document.createElement('div');
     g.className = 'grip';
-    g.onmousedown = (e) => startDrag(e, it, 'resize');
+    g.onpointerdown = (e) => startDrag(e, it, 'resize');
     d.appendChild(g);
   }
-  d.onmousedown = (e) => startDrag(e, it, 'move');
+  d.onpointerdown = (e) => startDrag(e, it, 'move');
   return d;
+}
+
+// 손가락·마우스가 떨어질 때까지 따라간다. 끄는 동안 항목을 다시 그리므로 늘 있는 overlay가 포인터를 잡는다.
+function follow(e, mv, up) {
+  const ov = $('overlay');
+  ov.setPointerCapture(e.pointerId);
+  const move = (ev) => { if (ev.pointerId === e.pointerId) mv(ev); };
+  const end = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    ov.removeEventListener('pointermove', move); ov.removeEventListener('pointerup', end); ov.removeEventListener('pointercancel', end);
+    if (up) up(ev);
+  };
+  ov.addEventListener('pointermove', move);
+  ov.addEventListener('pointerup', end);
+  ov.addEventListener('pointercancel', end);
 }
 
 function startDrag(e, it, mode) {
   e.stopPropagation();
-  e.preventDefault();
   select(it, false);
   const sx = e.clientX, sy = e.clientY;
   const o = { x: it.x, y: it.y, w: it.w, h: it.h, ox: it.ox, base: it.base };
@@ -391,14 +415,19 @@ function startDrag(e, it, mode) {
     }
     drawOverlay();
   };
-  const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
-  window.addEventListener('mousemove', mv);
-  window.addEventListener('mouseup', up);
+  follow(e, mv);
 }
 
-// 쪽 위를 눌렀을 때: 고른 도구로 새 항목을 만든다.
-$('overlay').addEventListener('mousedown', (e) => {
-  if (!cur || !view) return;
+// 항목을 누른 것과 빈 곳을 누른 것을 가린다. 항목을 누를 때는 글자 칸의 입력 자리를 잃지 않게 한다.
+let downOn = $('overlay');
+$('overlay').addEventListener('pointerdown', (e) => { downOn = e.target; }, true);
+$('overlay').addEventListener('mousedown', (e) => { if (downOn !== $('overlay')) e.preventDefault(); });
+
+// 쪽 위를 눌렀을 때: 고른 도구로 새 항목을 만든다. 화면을 미는 손가락에 놓이지 않게 click에서 한다.
+$('overlay').addEventListener('click', (e) => {
+  const on = downOn;
+  downOn = $('overlay');
+  if (!cur || !view || on !== downOn) return;
   const r = $('overlay').getBoundingClientRect();
   const x = (e.clientX - r.left) / view.scale, y = (e.clientY - r.top) / view.scale;
   if (tool === 'text') {
@@ -415,7 +444,17 @@ $('overlay').addEventListener('mousedown', (e) => {
     pendingImage = null;
     setTool(null);
     select(it, false);
-  } else if (tool === 'cover' || tool === 'erase') {
+  } else if (tool !== 'cover' && tool !== 'erase') {
+    select(null);
+  }
+});
+
+// 덮기·지우기는 누른 채 끌어서 칸을 그린다.
+$('overlay').addEventListener('pointerdown', (e) => {
+  if (!cur || !view) return;
+  const r = $('overlay').getBoundingClientRect();
+  const x = (e.clientX - r.left) / view.scale, y = (e.clientY - r.top) / view.scale;
+  if (tool === 'cover' || tool === 'erase') {
     snapshot();
     const it = tool === 'cover' ? { type: 'cover', x, y, w: 8, h: 8, color: '#ffffff' } : { type: 'erase', x, y, w: 8, h: 8 };
     cur.items.push(it);
@@ -424,21 +463,17 @@ $('overlay').addEventListener('mousedown', (e) => {
       it.h = Math.max(8, (ev.clientY - r.top) / view.scale - y);
       drawOverlay();
     };
-    const up = () => {
-      window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up);
+    follow(e, mv, (ev) => {
+      if (ev.type === 'pointercancel') { $('undo-btn').onclick(); return; }   // 두 손가락 확대로 바뀐 것
       if (it.w < 10 && it.h < 10) { it.w = 120; it.h = 24; }
       select(it, false);
-    };
-    window.addEventListener('mousemove', mv);
-    window.addEventListener('mouseup', up);
-  } else {
-    select(null);
+    });
   }
 });
 
 // ---------- 도구 ----------
 const HINTS = {
-  text: '글자를 넣을 곳을 누르세요. 넣은 뒤 위 칸에서 글자·크기·색을 바꿉니다.',
+  text: '글자를 넣을 곳을 누르세요. 넣은 뒤 나오는 칸에서 글자·크기·색을 바꿉니다.',
   cover: '누른 채 끌어서 칸을 그리세요. 덮인 글자는 PDF 안에 남아 복사·검색됩니다 — 개인정보 가림 용도로 쓰지 마십시오.',
   replace: '점선 상자(원래 글자)를 누르세요. 원래 글자를 흰 칸으로 덮고 새 글자를 얹습니다 (원래 글자는 PDF 안에 남아 있을 수 있음).',
   erase: '지울 곳을 누른 채 끌어서 고르세요. 저장할 때 그 안의 글자·그림을 PDF에서 실제로 없앱니다(저장본에서는 되살릴 수 없음).',
@@ -481,13 +516,14 @@ $('image-input').onchange = (e) => {
 
 // 서명 그리기
 const sc = $('sign-canvas'), sctx = sc.getContext('2d');
+const signAt = (e) => [e.offsetX * sc.width / sc.clientWidth, e.offsetY * sc.height / sc.clientHeight];   // 좁은 화면에서는 칸이 줄어 보인다
 let drawing = false, inked = false;
 $('sign-btn').onclick = () => { sctx.clearRect(0, 0, sc.width, sc.height); inked = false; $('sign-modal').hidden = false; };
-sc.onpointerdown = (e) => { drawing = true; sctx.beginPath(); sctx.moveTo(e.offsetX, e.offsetY); sc.setPointerCapture(e.pointerId); };
+sc.onpointerdown = (e) => { drawing = true; sctx.beginPath(); sctx.moveTo(...signAt(e)); sc.setPointerCapture(e.pointerId); };
 sc.onpointermove = (e) => {
   if (!drawing) return;
   sctx.lineWidth = 3; sctx.lineCap = 'round'; sctx.lineJoin = 'round'; sctx.strokeStyle = '#111';
-  sctx.lineTo(e.offsetX, e.offsetY); sctx.stroke(); inked = true;
+  sctx.lineTo(...signAt(e)); sctx.stroke(); inked = true;
 };
 sc.onpointerup = () => { drawing = false; };
 $('sign-clear').onclick = () => { sctx.clearRect(0, 0, sc.width, sc.height); inked = false; };
@@ -503,7 +539,15 @@ function select(it, focusText) {
   selItem = it;
   showItemPanel();
   drawOverlay();
-  if (focusText && it) { $('item-text').focus(); $('item-text').select(); }
+  // PC에서는 놓자마자 Delete 키로 뺄 수 있게 글자 칸으로 옮기지 않는다.
+  if (focusText && it && TOUCH) { $('item-text').focus(); $('item-text').select(); showAbovePanel(); }
+}
+// 휴대폰에서는 고른 항목 칸이 화면 아래에 붙는다. 고치는 항목이 그 뒤에 가리면 화면을 밀어 보이게 한다.
+function showAbovePanel() {
+  const el = $('overlay').querySelector('.item.sel'), panel = $('item-panel');
+  if (!el || getComputedStyle(panel).position !== 'fixed') return;
+  const d = el.getBoundingClientRect().bottom + 12 - panel.getBoundingClientRect().top;
+  if (d > 0) window.scrollBy(0, d);
 }
 let editSnap = false;
 function showItemPanel() {
@@ -530,6 +574,7 @@ $('item-size').oninput = (e) => { const v = parseFloat(e.target.value); if (v > 
 $('item-color').oninput = (e) => editItem((it) => { it.color = e.target.value; });
 $('item-erase').onchange = (e) => editItem((it) => { it.erase = e.target.checked; });
 $('item-delete').onclick = deleteSelected;
+$('item-close').onclick = () => select(null);
 function deleteSelected() {
   if (!selItem || !cur) return;
   snapshot();
@@ -666,8 +711,16 @@ async function savePages(list, suffix) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    offerShare(new File([bytes], name, { type: 'application/pdf' }));
   } catch (e) { fail('저장하지 못했습니다.', e); }
   busy(false);
+}
+
+// 휴대폰처럼 파일을 다른 앱으로 보낼 수 있는 기기에서만 공유 단추를 보인다.
+function offerShare(file) {
+  if (!TOUCH || !navigator.canShare || !navigator.canShare({ files: [file] })) return;
+  $('share-btn').hidden = false;
+  $('share-btn').onclick = () => navigator.share({ files: [file] }).catch((e) => { if (e.name !== 'AbortError') fail('공유하지 못했습니다.', e); });
 }
 
 // "1-3, 5" → 쪽 목록(지금 보이는 순서 기준)
@@ -716,6 +769,10 @@ function showHelp(title, html) {
   $('help-modal').hidden = false;
 }
 async function checkUpdate() {
+  if (WEB) {
+    showHelp('업데이트 확인', `<p>웹 주소로 연 PDF 편집기는 인터넷에 연결된 채로 열 때마다 스스로 새 버전이 됩니다. 따로 받을 것은 없습니다. (지금 ${esc(VERSION)})</p>`);
+    return;
+  }
   showHelp('업데이트 확인', '<p>확인하는 중입니다…</p>');
   let log;
   try {
@@ -743,7 +800,7 @@ const helpActions = {
     window.open(REPO + '/issues/new');
     showHelp('기능 추가 요청', '<p>새 창의 GitHub 화면에서 바라는 기능을 적어 주세요.</p><p class="hint">글을 쓰려면 GitHub에 로그인해야 합니다(계정이 없으면 무료로 만들 수 있습니다).</p>');
   },
-  about: () => showHelp('PDF 편집기 정보', `<p><strong>PDF 편집기 ${esc(VERSION)}</strong><br>인터넷 없이 내 PC에서 쓰는 PDF 편집기</p>`
+  about: () => showHelp('PDF 편집기 정보', `<p><strong>PDF 편집기 ${esc(VERSION)}</strong><br>인터넷 없이 내 기기에서 쓰는 PDF 편집기</p>`
     + `<p>라이선스: GNU AGPL 3.0 이상<br>소스: <a href="${REPO}" target="_blank">${REPO}</a></p>`
     + '<p>들어 있는 것:</p><ul><li>pdf.js — Apache-2.0</li><li>pdf-lib — MIT</li><li>fontkit — MIT</li>'
     + '<li>Noto Sans KR 글꼴 — SIL Open Font License 1.1</li><li>MuPDF — GNU AGPL 3.0 이상</li></ul>'),
@@ -754,6 +811,18 @@ $('help-close').onclick = () => { $('help-modal').hidden = true; };
 document.addEventListener('click', () => { $('help-menu').hidden = true; });
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { $('help-menu').hidden = true; $('help-modal').hidden = true; }
+});
+
+// ---------- 휴대폰 ----------
+// 웹 주소로 열었을 때만: 홈 화면에 추가, 인터넷 없이 다시 열기(sw.js)
+if (WEB) {
+  document.head.insertAdjacentHTML('beforeend', '<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/192.png"><link rel="apple-touch-icon" href="icons/180.png">');
+  if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch((e) => console.warn(e));
+}
+// 휴대폰을 눕히거나 세우면 쪽을 새 너비에 맞춘다.
+if (TOUCH) window.addEventListener('resize', () => {
+  if (cur && $('stage-wrap').clientWidth !== stageWidth) renderEditor();
+  else if (document.activeElement === $('item-text')) showAbovePanel();   // 자판이 올라왔을 때
 });
 
 setTool(null);
